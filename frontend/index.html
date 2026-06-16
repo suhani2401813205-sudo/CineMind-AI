@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CineMind AI</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>CineMind AI</h1>
+        <p>Personalized movie recommendations, explained.</p>
+    </header>
+
+    <main>
+        <div class="search-box">
+            <input type="number" id="userId"     placeholder="User ID (e.g. 1)" min="1" max="610"/>
+            <input type="text"   id="movieTitle" placeholder="Movie you like (e.g. Toy Story (1995))"/>
+            <button onclick="getRecommendations()">Get Recommendations</button>
+        </div>
+
+        <p id="loading" class="hidden">Finding movies for you...</p>
+        <div id="results"></div>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
