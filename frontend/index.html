@@ -4,25 +4,70 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CineMind AI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
+    <div class="film-edge top"></div>
+
     <header>
-        <h1>CineMind AI</h1>
-        <p>Personalized movie recommendations, explained.</p>
+        <span class="eyebrow">Explainable recommendations</span>
+        <h1>CineMind <em>AI</em></h1>
+        <p>Tell us one film you love. We'll show you what to watch next — and exactly why.</p>
     </header>
 
     <main>
+        <!-- Main search: movie title with autocomplete -->
         <div class="search-box">
-            <input type="number" id="userId"     placeholder="User ID (e.g. 1)" min="1" max="610"/>
-            <input type="text"   id="movieTitle" placeholder="Movie you like (e.g. Toy Story (1995))"/>
-            <button onclick="getRecommendations()">Get Recommendations</button>
+            <div class="autocomplete-wrapper">
+                <input
+                    type="text"
+                    id="movieTitle"
+                    placeholder="A movie you love… e.g. Toy Story"
+                    autocomplete="off"
+                />
+                <div id="suggestions" class="suggestions hidden"></div>
+            </div>
+
+            <button onclick="getRecommendations()">
+                <span>Find recommendations</span>
+            </button>
+
+            <!-- Secondary, smaller user id field -->
+            <details class="advanced-toggle">
+                <summary>Use a taste profile (optional)</summary>
+                <div class="advanced-row">
+                    <label for="userId">User ID</label>
+                    <input
+                        type="number"
+                        id="userId"
+                        placeholder="e.g. 1"
+                        min="1" max="610"
+                    />
+                    <span class="hint">Blends in what similar users enjoyed</span>
+                </div>
+            </details>
         </div>
 
-        <p id="loading" class="hidden">Finding movies for you...</p>
-        <div id="results"></div>
+        <p id="loading" class="hidden">Reading the room…</p>
+
+        <div id="genreFilters" class="genre-filters"></div>
+
+        <section id="resultsSection" class="hidden">
+            <h2 class="section-title">Recommended for you</h2>
+            <div id="results"></div>
+        </section>
+
+        <section>
+            <h2 class="section-title">Trending now</h2>
+            <div id="trending"></div>
+        </section>
     </main>
+
+    <div class="film-edge bottom"></div>
 
     <script src="app.js"></script>
 </body>

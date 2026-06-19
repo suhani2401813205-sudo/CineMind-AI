@@ -1,17 +1,95 @@
-// Paste your TMDB API key here
 const TMDB_KEY = 'b96294856aa9e6039aeb7f0f47e81e9e';
 
-async function getRecommendations() {
-    const userId     = document.getElementById('userId').value.trim();
-    const movieTitle = document.getElementById('movieTitle').value.trim();
+let currentMovies = [];
+let debounceTimer = null;
 
-    if (!userId || !movieTitle) {
-        alert('Please enter both a User ID and a movie title.');
+// ─── Run on page load ─────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+    loadTrending();
+    setupAutocomplete();
+});
+
+// ─── Load trending movies row ───────────────────────────────────────────────
+async function loadTrending() {
+    try {
+        const res    = await fetch('http://localhost:5000/popular');
+        const movies = await res.json();
+
+        const trendingDiv = document.getElementById('trending');
+        trendingDiv.innerHTML = '';
+
+       for (const movie of movies) {
+    await showCard(movie, trendingDiv, 'Popularity');
+}
+    } catch (err) {
+        document.getElementById('trending').innerHTML =
+            '<p class="error">Could not load trending movies.</p>';
+    }
+}
+
+// ─── Autocomplete typing handler ────────────────────────────────────────────
+function setupAutocomplete() {
+    const input       = document.getElementById('movieTitle');
+    const suggestions = document.getElementById('suggestions');
+
+    input.addEventListener('input', () => {
+        clearTimeout(debounceTimer);
+        const query = input.value.trim();
+
+        if (query.length < 2) {
+            suggestions.classList.add('hidden');
+            return;
+        }
+
+        // Wait 300ms after typing stops before searching (avoids spamming server)
+        debounceTimer = setTimeout(async () => {
+            const res     = await fetch(`http://localhost:5000/search-movies?q=${encodeURIComponent(query)}`);
+            const matches = await res.json();
+
+            if (matches.length === 0) {
+                suggestions.classList.add('hidden');
+                return;
+            }
+
+            suggestions.innerHTML = matches.map(m =>
+                `<div class="suggestion-item" data-title="${m.title}">${m.title}</div>`
+            ).join('');
+
+            suggestions.classList.remove('hidden');
+
+            // Click a suggestion → fill input and search
+            suggestions.querySelectorAll('.suggestion-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    input.value = item.dataset.title;
+                    suggestions.classList.add('hidden');
+                    getRecommendations();
+                });
+            });
+        }, 300);
+    });
+
+    // Hide suggestions when clicking elsewhere
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.autocomplete-wrapper')) {
+            suggestions.classList.add('hidden');
+        }
+    });
+}
+
+// ─── Main recommendation fetch ──────────────────────────────────────────────
+async function getRecommendations() {
+    const userIdField = document.getElementById('userId').value.trim();
+    const userId       = userIdField || '1'; // default to user 1 if left empty
+    const movieTitle   = document.getElementById('movieTitle').value.trim();
+
+    if (!movieTitle) {
+        alert('Please enter a movie you like.');
         return;
     }
 
     document.getElementById('loading').classList.remove('hidden');
     document.getElementById('results').innerHTML = '';
+   document.getElementById('resultsSection').classList.remove('hidden');
 
     try {
         const url      = `http://localhost:5000/recommend?userId=${userId}&movie=${encodeURIComponent(movieTitle)}`;
@@ -20,9 +98,12 @@ async function getRecommendations() {
 
         document.getElementById('loading').classList.add('hidden');
 
-        // For each movie, fetch its poster from TMDB then show the card
+        currentMovies = movies;
+        renderGenreFilters(movies);
+
+        const resultsDiv = document.getElementById('results');
         for (const movie of movies) {
-            await showCard(movie);
+            await showCard(movie, resultsDiv);
         }
 
     } catch (err) {
@@ -32,58 +113,117 @@ async function getRecommendations() {
     }
 }
 
-async function showCard(movie) {
+// ─── Genre filter buttons ────────────────────────────────────────────────────
+function renderGenreFilters(movies) {
+    const filterDiv = document.getElementById('genreFilters');
+    filterDiv.innerHTML = '';
+
+    const allGenres = new Set();
+    movies.forEach(m => {
+        m.genres.split('|').forEach(g => allGenres.add(g.trim()));
+    });
+
+    const allBtn = document.createElement('button');
+    allBtn.textContent = 'All';
+    allBtn.className   = 'genre-btn active';
+    allBtn.onclick      = () => filterByGenre('All', allBtn);
+    filterDiv.appendChild(allBtn);
+
+    allGenres.forEach(genre => {
+        const btn = document.createElement('button');
+        btn.textContent = genre;
+        btn.className   = 'genre-btn';
+        btn.onclick      = () => filterByGenre(genre, btn);
+        filterDiv.appendChild(btn);
+    });
+}
+
+async function filterByGenre(genre, clickedBtn) {
+    document.querySelectorAll('.genre-btn').forEach(b => b.classList.remove('active'));
+    clickedBtn.classList.add('active');
+
     const resultsDiv = document.getElementById('results');
+    resultsDiv.innerHTML = '';
 
-    // Extract just the title text without year e.g. "Toy Story (1995)" → "Toy Story"
-    const cleanTitle = movie.title.replace(/\(\d{4}\)/, '').trim();
+    const filtered = genre === 'All'
+        ? currentMovies
+        : currentMovies.filter(m => m.genres.includes(genre));
 
-    // Search TMDB for this movie to get poster + overview
-    let posterUrl = null;
-    let overview  = '';
-    let year      = '';
+    for (const movie of filtered) {
+        await showCard(movie, resultsDiv);
+    }
+}
+// Converts "Shawshank Redemption, The (1994)" → "The Shawshank Redemption (1994)"
+function formatTitle(title) {
+    const match = title.match(/^(.*),\s(The|A|An)\s(\(\d{4}\))$/);
+    if (match) {
+        return `${match[2]} ${match[1]} ${match[3]}`;
+    }
+    return title;
+}
+
+// ─── Movie card builder (now takes a target container) ──────────────────────
+async function showCard(movie, container, label = 'Match score') {
+    const cleanTitle = movie.title.replace(/\(.*?\)/g, '').trim();
+
+    let posterUrl   = null;
+    let overview    = '';
+    let releaseYear = '';
+    let rating      = null;
 
     try {
-        const tmdbRes  = await fetch(
-            `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_KEY}&query=${encodeURIComponent(cleanTitle)}`
+        const yearMatch  = movie.title.match(/\((\d{4})\)/);
+        const targetYear = yearMatch ? yearMatch[1] : '';
+
+        let tmdbRes  = await fetch(
+            `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_KEY}&query=${encodeURIComponent(cleanTitle)}&year=${targetYear}`
         );
-        const tmdbData = await tmdbRes.json();
+        let tmdbData = await tmdbRes.json();
+
+        if (!tmdbData.results || tmdbData.results.length === 0) {
+            tmdbRes  = await fetch(
+                `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_KEY}&query=${encodeURIComponent(cleanTitle)}`
+            );
+            tmdbData = await tmdbRes.json();
+        }
 
         if (tmdbData.results && tmdbData.results.length > 0) {
-            const top    = tmdbData.results[0];
-            posterUrl    = top.poster_path
-                ? `https://image.tmdb.org/t/p/w300${top.poster_path}`
+            const top   = tmdbData.results[0];
+            posterUrl   = top.poster_path
+                ? `https://image.tmdb.org/t/p/w500${top.poster_path}`
                 : null;
-            overview = top.overview || '';
-            year     = top.release_date ? top.release_date.split('-')[0] : '';
+            overview    = top.overview || '';
+            releaseYear = top.release_date ? top.release_date.split('-')[0] : '';
+            rating      = top.vote_average ? top.vote_average.toFixed(1) : null;
         }
     } catch (e) {
-        // If TMDB fails, just show card without poster
+        // No poster fallback shown below
     }
 
-    // Score as percentage for the bar (scores are 0–1)
-    const scorePercent = Math.round(parseFloat(movie.score) * 100);
+    const scorePercent = movie.score ? Math.round(parseFloat(movie.score) * 100) : null;
 
-    // Build the card
     const card = document.createElement('div');
     card.className = 'card';
 
     card.innerHTML = `
-        ${posterUrl
-            ? `<img src="${posterUrl}" alt="${movie.title}" loading="lazy"/>`
-            : `<div class="no-poster">🎬</div>`
-        }
-        <div class="card-body">
-            <h3>${movie.title}</h3>
-            ${year ? `<div class="genres">${year} &nbsp;·&nbsp; ${movie.genres.replace(/\|/g, ', ')}</div>` : `<div class="genres">${movie.genres.replace(/\|/g, ', ')}</div>`}
-            <div class="score">Match score: ${scorePercent}%</div>
+    ${posterUrl
+        ? `<img src="${posterUrl}" alt="${movie.title}" loading="lazy"/>`
+        : `<div class="no-poster">🎬</div>`
+    }
+    <div class="card-body">
+        <h3>${formatTitle(movie.title)}</h3>
+<div class="genres">${releaseYear ? releaseYear + ' · ' : ''}${movie.genres.replace(/\|/g, ', ')}</div>
+        ${rating ? `<div class="rating">⭐ ${rating}/10</div>` : ''}
+        ${scorePercent !== null ? `
+           <div class="score-label">${label}: ${scorePercent}%</div>
             <div class="score-bar">
                 <div class="score-bar-fill" style="width: ${scorePercent}%"></div>
             </div>
-            ${overview ? `<div class="score" style="color:#bbb;font-size:0.75rem;line-height:1.4">${overview.slice(0, 100)}...</div>` : ''}
-            <div class="reason">${movie.reason}</div>
-        </div>
-    `;
+        ` : ''}
+        ${overview ? `<div class="overview">${overview.slice(0, 100)}...</div>` : ''}
+        ${movie.reason ? `<div class="reason">${movie.reason}</div>` : ''}
+    </div>
+`;
 
-    resultsDiv.appendChild(card);
+    container.appendChild(card);
 }
